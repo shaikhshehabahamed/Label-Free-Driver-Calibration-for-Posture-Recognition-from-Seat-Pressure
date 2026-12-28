@@ -87,8 +87,8 @@ def fig_drivers():
     t = t.sort_values("gain").reset_index()
     n_up, n_dn = int((t.gain > 0).sum()), int((t.gain <= 0).sum())
     print(f"P2: {len(t)} drivers; improved {n_up}, not improved {n_dn}; mean gain {t.gain.mean():.2f}; accuracy range {t.a0.min():.1f}-{t.a1.max():.1f}")
-    fig, ax = plt.subplots(figsize=(W_COL, 2.7))
-    fig.subplots_adjust(left=0.085, right=0.985, top=0.99, bottom=0.185)
+    fig, ax = plt.subplots(figsize=(W_COL, 2.2))
+    fig.subplots_adjust(left=0.085, right=0.985, top=0.99, bottom=0.227)
     ax.axvline(5.0, color=MUTED, lw=0.7, ls=(0, (1.5, 1.8)), zorder=1)
     for i, r in t.iterrows():
         col = BLUE if r.gain > 0 else ORANGE
@@ -96,7 +96,7 @@ def fig_drivers():
         ax.scatter(r.a0, i, s=11, facecolors="white", edgecolors=INK2, linewidths=0.7, zorder=3)
         ax.scatter(r.a1, i, s=11, color=col, edgecolors="white", linewidths=0.4, zorder=4, marker=("o" if r.gain > 0 else "s"))
     ax.set_ylim(-0.8, len(t) - 0.2)
-    ax.set_xlim(0, 50)
+    ax.set_xlim(0, 53)
     ax.set_xticks(range(0, 51, 10))
     ax.set_yticks([])
     ax.set_ylabel("Held-out drivers, sorted by gain")
@@ -119,8 +119,8 @@ def fig_distinct():
     run = s[s.block == "run"].sort_values("W")
     sess = float(s[s.block == "session"].gain.iloc[0])
     orac = float(s[s.block == "oracle"].gain.iloc[0])
-    fig, ax = plt.subplots(figsize=(W_COL, 2.3))
-    fig.subplots_adjust(left=0.115, right=0.985, top=0.985, bottom=0.2)
+    fig, ax = plt.subplots(figsize=(W_COL, 2.0))
+    fig.subplots_adjust(left=0.115, right=0.985, top=0.985, bottom=0.23)
     ax.set_xscale("log", base=2)
     lo, hi = np.minimum(ex[2].gain.values, ex[10].gain.values), np.maximum(ex[2].gain.values, ex[10].gain.values)
     ax.fill_between(ks, lo, hi, color=BLUE_LIGHT, alpha=0.45, lw=0, zorder=1)
@@ -136,7 +136,7 @@ def fig_distinct():
         ax.axhline(yv, color=INK2, lw=0.6, ls=(0, (4, 2)), zorder=1)
         ax.text(xx, yv + 0.25, name, fontsize=7, color=INK2, ha=ha, va="bottom")
     ax.set_xlim(0.9, 22)
-    ax.set_ylim(-1.6, 19.6)
+    ax.set_ylim(-1.6, 22)
     ax.set_yticks(range(0, 15, 2))
     ax.xaxis.set_major_locator(FixedLocator([1, 2, 3, 5, 8, 12, 19]))
     ax.xaxis.set_minor_locator(NullLocator())
@@ -145,7 +145,7 @@ def fig_distinct():
     ax.set_xlabel("Different postures in the baseline")
     ax.set_ylabel("Gain over no calibration (points)")
     h = [Line2D([0], [0], color=BLUE, lw=1.2, marker="o", ms=3.6, mec="white", label="Draw without the current posture"),
-         Line2D([0], [0], color=AQUA, lw=1.1, ls="--", marker="D", ms=3.4, mec="white", label="Label-free draw"),
+         Line2D([0], [0], color=AQUA, lw=1.1, ls="--", marker="D", ms=3.4, mec="white", label="Draw that may include the current posture"),
          Line2D([0], [0], color=ORANGE, lw=0, marker="^", ms=4.4, mec="white", label="Running window")]
     ax.legend(handles=h, loc="upper left", handletextpad=0.4, labelspacing=0.3, borderaxespad=0.2)
     save(fig, "P3_distinct_postures")
