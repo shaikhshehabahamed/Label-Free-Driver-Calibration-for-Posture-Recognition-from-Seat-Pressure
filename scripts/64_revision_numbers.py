@@ -1,7 +1,7 @@
 """Numbers added to the paper in revision.  Everything is recomputed from the files in results/; nothing is retrained.
 
 usage: python 64_revision_numbers.py
-Reads  : gpu_nested_{none,run}.csv, gpu_sens{,_all,_orig,_s8,_withmarkers}.csv, gpu_learners.csv, e7_time_adjusted.csv, e2_operators.csv,
+Reads  : gpu_nested_{none,run}.csv, gpu_sens{,_all,_orig,_s8,_withmarkers}.csv, e8_tree_baselines.csv, gpu_learners.csv, e7_time_adjusted.csv,
          per_posture_recall.csv, labels_repaired.csv, eda_users.csv, anthropometrics_final.csv
 Gains are paired per driver, in percentage points, with a bootstrap over drivers (10 000 resamples, seed 0) and a Wilcoxon signed-rank test.
 """
@@ -46,33 +46,44 @@ if __name__ == "__main__":
         if tag == "_all":
             gain("  the 8 excluded drivers (in the 30-driver run)", a1, a0, EXCLUDED)
 
-    print("\nBoosted trees against the linear classifier on the same 96 cells")
-    g = pd.read_csv(RES / "gpu_learners.csv")
-    e = pd.read_csv(RES / "e7_time_adjusted.csv")
-    xgb = g[g.model == "XGB"]
-    lda = g[g.model == "gLDA"]
-    orders = []                                                     # per-order 60-s gains of the boosted trees
-    for s in (0, 1):
-        orders.append(per_driver(xgb, base="run60", mode="shuf", seed=s) - per_driver(xgb, base="none"))
-    for s in (0, 1, 2):
-        orders.append(per_driver(e, cond="p_run60", seed=s) - per_driver(e, cond="p_none", seed=s))
-    print("    XGB 60-s gain per random order:", [round(float(d.mean()), 2) for d in orders])
-    pooled = sum(orders) / len(orders)
-    lo, hi = boot_ci(pooled.values)
-    print(f"  XGB 60-s gain, mean of 5 random orders: {pooled.mean():+.2f} [{lo:+.2f}, {hi:+.2f}]  p={wilcoxon(pooled.values):.4f}  "
-          f"up {int((pooled > 0).sum())}/{len(pooled)}")
-    for base, label in (("oracle", "exact offset (oracle)"), ("run60", "60-s window, recorded order")):
-        kw = {"base": base} if base == "oracle" else {"base": base, "mode": "rec"}
-        dx = gain(f"XGB {label}", per_driver(xgb, **kw), per_driver(xgb, base="none"))
-        dl = gain(f"LDA {label}", per_driver(lda, **kw), per_driver(lda, base="none"))
-        d = dx - dl
+    print("\nBoosted trees against the linear classifier: same 96 cells, rows and ten shuffles (65_tree_baselines.py)")
+    t = pd.read_csv(RES / "e8_tree_baselines.csv")
+    acc = t.groupby(["model", "cond", "u"]).acc.mean() * 100                  # mean over shuffles and model seeds
+    g = {(m, c): acc[m][c] - acc[m]["none"] for m in t.model.unique() for c in t[t.model == m].cond.unique() if c != "none"}
+
+    def paired(name, d):
         lo, hi = boot_ci(d.values)
-        print(f"    XGB gain minus LDA gain: {d.mean():+.2f} [{lo:+.2f}, {hi:+.2f}]  p={wilcoxon(d.values):.4f}")
-    ops = pd.read_csv(RES / "e2_operators.csv")
-    o = ops[ops.f == 8]
-    a0 = per_driver(o, scope="full", op="none")
-    a1 = per_driver(o, scope="run", op="sub", W=60)
-    gain("LDA 60-s window, 96 cells, 5 random orders", a1, a0)
+        print(f"  {name:52s} {d.mean():+6.2f} [{lo:+.2f}, {hi:+.2f}]  p={wilcoxon(d.values):.4f}  up {int((d > 0).sum())}/{len(d)}")
+
+    for c in ("run60", "frozen60", "prev60", "run120", "frozen120", "prev120", "run300", "session", "oracle"):
+        for m in ("LDA", "XGB"):
+            paired(f"{m} gain, {c}", g[m, c])
+        paired(f"  linear minus trees, {c}", g["LDA", c] - g["XGB", c])
+    print("  accuracy without calibration, and the share of each model's oracle gain that the running 60-s window reaches")
+    for m in ("LDA", "XGB", "DiagLDA", "XGB-PC"):
+        print(f"    {m:8s} none {acc[m]['none'].mean():5.2f} | 60-s window {acc[m]['run60'].mean():5.2f} ({g[m, 'run60'].mean():+.2f}) | "
+              f"oracle gain {g[m, 'oracle'].mean():+.2f} | share {100 * g[m, 'run60'].mean() / g[m, 'oracle'].mean():.0f}%")
+    print("  baseline held fixed minus running baseline (both checks: a linear model without covariances, trees on principal components)")
+    for m in ("LDA", "XGB", "DiagLDA", "XGB-PC"):
+        for W in (60, 120):
+            if (m, f"frozen{W}") in g:
+                paired(f"{m}, held minus running, {W} s", g[m, f"frozen{W}"] - g[m, f"run{W}"])
+    for W in (60, 120):
+        paired(f"XGB held: linear minus trees shrinks by, {W} s", (g["LDA", f"run{W}"] - g["XGB", f"run{W}"]) - (g["LDA", f"frozen{W}"] - g["XGB", f"frozen{W}"]))
+    per_shuffle = t[t.cond == "run60"].groupby(["model", "seed"]).acc.mean() * 100
+    for m in ("LDA", "XGB"):
+        v = per_shuffle[m] - acc[m]["none"].mean()
+        print(f"  {m} gain of the 60-s window in single shuffles: {v.min():.2f} to {v.max():.2f}")
+    by_seed = t[(t.model == "XGB") & (t.cond == "none")].groupby("rs").acc.mean() * 100
+    print(f"  uncalibrated XGB accuracy by model seed: {by_seed.min():.2f} to {by_seed.max():.2f}, mean {by_seed.mean():.2f}")
+
+    x = pd.read_csv(RES / "gpu_learners.csv")
+    e = pd.read_csv(RES / "e7_time_adjusted.csv")
+    x = x[x.model == "XGB"]
+    old = [per_driver(x, base="run60", mode="shuf", seed=s) - per_driver(x, base="none") for s in (0, 1)]
+    old += [per_driver(e, cond="p_run60", seed=s) - per_driver(e, cond="p_none", seed=s) for s in (0, 1, 2)]
+    print("  earlier trees on five other orders (GPU, not quoted in the paper):", [round(float(d.mean()), 2) for d in old],
+          f"mean {(sum(old) / len(old)).mean():+.2f}")
 
     print("\nPostures recognised above 4x chance (recall > 20 %), 60-s window pooled over 3 random orders")
     r = pd.read_csv(RES / "per_posture_recall.csv")
